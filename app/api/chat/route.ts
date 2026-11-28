@@ -26,12 +26,12 @@ export async function POST(req: Request) {
       return json({ error: "Gemini free-tier rate limit reached on both the main and fallback model. Wait about a minute and try again." }, 429);
     if (/prepayment|credits are depleted|"code":\s*402/i.test(msg))
       return json({ error: "The Gemini API key's Google project has no credits (billing/prepay exhausted). Use a key from a free-tier AI Studio project, or add credits in AI Studio." }, 402);
-    if (/"code":\s*50[03]|UNAVAILABLE|high demand|overloaded|timed? ?out/i.test(msg))
+    if (/"code":\s*50[034]|UNAVAILABLE|DEADLINE_EXCEEDED|high demand|overloaded|timed? ?out/i.test(msg))
       return json({ error: "Gemini is overloaded right now (Google-side). The app already retried and tried a lighter model; please try again in a minute." }, 503);
     if (/API key not valid|API_KEY_INVALID|PERMISSION_DENIED/i.test(msg))
       return json({ error: "The Gemini API key was rejected. Check GEMINI_API_KEY." }, 401);
     if (/not found|is not supported/i.test(msg) && /model/i.test(msg))
-      return json({ error: `Gemini model not available: ${process.env.GEMINI_MODEL || "gemini-2.5-flash"}. Set GEMINI_MODEL to a model your key can use.` }, 400);
+      return json({ error: `Gemini model not available: ${process.env.GEMINI_MODEL || "gemini-flash-latest"}. Set GEMINI_MODEL to a model your key can use.` }, 400);
     return json({ error: msg }, err.status ?? 500);
   }
 }

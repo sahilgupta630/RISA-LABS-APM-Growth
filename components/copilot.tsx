@@ -6,7 +6,7 @@ import { fmtDate } from "@/lib/format";
 
 interface Proposal { id: string; kind: string; payload: Record<string, unknown>; summary: string; state?: "pending" | "done" | "dismissed" | "error"; result?: string }
 interface Trace { name: string; args: Record<string, unknown>; ok: boolean; preview: string }
-interface Msg { role: "user" | "assistant" | "error"; text: string; tools?: Trace[]; proposals?: Proposal[]; asOf?: string }
+interface Msg { role: "user" | "assistant" | "error"; text: string; tools?: Trace[]; proposals?: Proposal[]; asOf?: string; suggestions?: string[] }
 
 const MEMBER_SUGGESTIONS = [
   "How am I doing vs the rest of the team?",
@@ -19,7 +19,8 @@ const SUGGESTIONS = [
   "Which campaigns should we scale, change or stop?",
   "Where is the biggest bottleneck in the funnel?",
   "How much cash have we actually collected?",
-  "What changed between 1 March and 31 March?",
+  "Is our ₹20.6L base target realistic? Which assumptions are aggressive?",
+  "What if our warm win rate is only 50%? How much cash do we lose?",
 ];
 
 /** Minimal markdown: **bold**, `code`, bullet/numbered lists, headings, paragraphs. */
@@ -92,7 +93,7 @@ export function Copilot({ onClose }: { onClose: () => void }) {
     try {
       const r = await send("/api/chat", "POST", { message, history, asOf });
       setHistory(r.history);
-      setMsgs((m) => [...m, { role: "assistant", text: r.reply, tools: r.tools, proposals: (r.proposals ?? []).map((p: Proposal) => ({ ...p, state: "pending" })) }]);
+      setMsgs((m) => [...m, { role: "assistant", text: r.reply, tools: r.tools, proposals: (r.proposals ?? []).map((p: Proposal) => ({ ...p, state: "pending" })), suggestions: Array.isArray(r.suggestions) ? r.suggestions : [] }]);
     } catch (e) {
       setMsgs((m) => [...m, { role: "error", text: e instanceof Error ? e.message : String(e) }]);
     } finally {
@@ -123,12 +124,17 @@ export function Copilot({ onClose }: { onClose: () => void }) {
   return (
     <aside className="flex h-full flex-col border-l border-line bg-panel">
       <header className="flex items-center justify-between border-b border-line px-4 py-3">
-        <div>
-          <div className="text-sm font-semibold">Growth Copilot</div>
-          <div className="text-[11px] text-muted">Grounded in live app data · as of {fmtDate(asOf)}</div>
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-nav text-orange-light" aria-hidden>
+            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z" /><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" /></svg>
+          </div>
+          <div>
+            <div className="font-display text-[15px] font-semibold">Growth Copilot</div>
+            <div className="text-[11px] text-muted">Answers from live app data · as of {fmtDate(asOf)}</div>
+          </div>
         </div>
         <div className="flex gap-1">
-          <Button variant="ghost" className="px-2 text-xs" onClick={() => { setMsgs([]); setHistory([]); setNotes([]); }}>New chat</Button>
+          <Button variant="ghost" className="whitespace-nowrap px-2 text-xs" onClick={() => { setMsgs([]); setHistory([]); setNotes([]); }}>New chat</Button>
           <Button variant="ghost" className="px-2" onClick={onClose} aria-label="Close copilot">✕</Button>
         </div>
       </header>
@@ -138,20 +144,23 @@ export function Copilot({ onClose }: { onClose: () => void }) {
         )}
         {!msgs.length && (
           <div className="space-y-2">
-            <p className="text-sm text-muted">Ask about performance, bottlenecks or what to do next. Every number comes from the app&apos;s data, and it asks before changing anything.</p>
+            <p className="text-sm leading-relaxed text-muted">Ask about performance, bottlenecks or what to do next. Every number comes from the app&apos;s data, and it asks before changing anything.</p>
+            <p className="pt-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-orange">Try asking</p>
             {(isAdmin ? SUGGESTIONS : MEMBER_SUGGESTIONS).map((s) => (
-              <button key={s} onClick={() => ask(s)} className="block w-full rounded-lg border border-line px-3 py-2 text-left text-sm hover:bg-panel-2">{s}</button>
+              <button key={s} onClick={() => ask(s)} className="group flex w-full items-start gap-2 rounded-xl border border-line bg-bg/60 px-3 py-2.5 text-left text-sm transition hover:border-accent/40 hover:bg-accent-soft/60">
+                <span className="mt-0.5 text-orange transition group-hover:translate-x-0.5">→</span><span>{s}</span>
+              </button>
             ))}
           </div>
         )}
         {msgs.map((m, i) => (
           <div key={i} className={m.role === "user" ? "ml-8" : ""}>
             {m.role === "user" ? (
-              <div className="rounded-xl bg-accent-soft px-3 py-2 text-sm">{m.text}</div>
+              <div className="rounded-2xl rounded-br-md bg-nav px-3.5 py-2 text-sm text-nav-ink">{m.text}</div>
             ) : m.role === "error" ? (
               <div className="rounded-xl bg-bad-soft px-3 py-2 text-sm text-bad">{m.text}</div>
             ) : (
-              <div className="rounded-xl border border-line px-3 py-2">
+              <div className="rounded-2xl rounded-bl-md border border-line bg-bg/50 px-3.5 py-2.5">
                 <Md text={m.text} />
                 {!!m.tools?.length && (
                   <details className="mt-2 text-[11px] text-muted">
@@ -183,6 +192,21 @@ export function Copilot({ onClose }: { onClose: () => void }) {
             )}
           </div>
         ))}
+        {!busy && msgs.at(-1)?.role === "assistant" && !!msgs.at(-1)?.suggestions?.length && (
+          <div className="rise-in space-y-1.5 pl-1">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-orange">Ask next</p>
+            <div className="flex flex-wrap gap-1.5">
+              {msgs.at(-1)!.suggestions!.map((s) => {
+                const action = /^(create|save|log|record|move|pause|stop|scale|assign|update|add|propose|mark|draft)\b/i.test(s);
+                return (
+                  <button key={s} onClick={() => ask(s)} className={`rounded-full border px-3 py-1.5 text-left text-xs font-medium transition ${action ? "border-nav bg-nav text-nav-ink hover:bg-nav-2" : "border-line bg-bg/60 text-ink hover:border-accent/40 hover:bg-accent-soft/60"}`}>
+                    {action ? "✦ " : "→ "}{s}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
         {busy && <div className="animate-pulse text-sm text-muted">Analysing the data…</div>}
         <div ref={end} />
       </div>
@@ -194,7 +218,7 @@ export function Copilot({ onClose }: { onClose: () => void }) {
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(input); } }}
             rows={2}
             placeholder="Ask the Copilot…"
-            className="flex-1 resize-none rounded-lg border border-line bg-panel px-2.5 py-1.5 text-sm outline-none focus:border-accent"
+            className="flex-1 resize-none rounded-xl border border-line bg-bg/60 px-3 py-2 text-sm outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/15"
           />
           <Button variant="primary" disabled={busy || !input.trim()} type="submit">Send</Button>
         </div>

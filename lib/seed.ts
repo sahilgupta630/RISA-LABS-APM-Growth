@@ -3,6 +3,7 @@ import path from "node:path";
 import type { Db } from "./db";
 import { schemaStatements } from "./db";
 import { seedUsersIfEmpty } from "./auth/users";
+import { seedPlanIfEmpty } from "./plan";
 
 type Rec = Record<string, unknown>;
 
@@ -52,6 +53,7 @@ export async function seedIfEmpty(db: Db) {
   for (const s of schemaStatements()) await db.query(s);
   const [{ n }] = await db.query<{ n: number }>("SELECT COUNT(*)::int AS n FROM brands");
   if (Number(n) === 0) await seedAll(db);
+  await seedPlanIfEmpty(db); // idempotent: also upgrades databases (and snapshots) created before the Growth Plan existed
   await seedUsersIfEmpty(db); // after owners exist; accounts are never touched by Reset
 }
 
@@ -59,9 +61,11 @@ export async function resetAll(db: Db) {
   for (const s of schemaStatements()) await db.query(s);
   await db.query(
     `TRUNCATE event, targets, owners, brands, contacts, campaigns, interactions, qualification_history,
-     opportunities, opportunity_history, activations, campaign_budgets, tasks, cash_receipts, decisions RESTART IDENTITY`,
+     opportunities, opportunity_history, activations, campaign_budgets, tasks, cash_receipts, decisions,
+     plan_inputs, plan_bets RESTART IDENTITY`,
   );
   await seedAll(db);
+  await seedPlanIfEmpty(db);
 }
 
 async function seedAll(db: Db) {

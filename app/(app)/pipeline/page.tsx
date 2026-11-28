@@ -1,13 +1,15 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useApp, useData, send } from "@/components/app-context";
-import { Card, Badge, Tag, Loading, PageHeader, Button, inputCls } from "@/components/ui";
+import { Card, Badge, Tag, Loading, PageHeader, Button, Stat, inputCls } from "@/components/ui";
 import { inr, fmtDate } from "@/lib/format";
 import type { Snapshot } from "@/lib/metrics";
 
 type Deal = Snapshot["pipeline"]["deals"][number];
 const COLS = ["prospecting", "contacted", "proposal_sent", "negotiating", "partner_confirmed", "lost", "withdrawn"];
 const LABEL: Record<string, string> = { prospecting: "Prospecting", contacted: "Contacted", proposal_sent: "Proposal sent", negotiating: "Negotiating", partner_confirmed: "Confirmed", lost: "Lost", withdrawn: "Withdrawn" };
+/** One colour per stage, light → dark as a deal advances; green when won, red/orange when lost. */
+const STAGE_COLOR: Record<string, string> = { prospecting: "#b7bfca", contacted: "#7c93c3", proposal_sent: "#2f5da8", negotiating: "#14213d", partner_confirmed: "#22895a", lost: "#a83232", withdrawn: "#b4501a" };
 
 interface BrandDetail {
   found: boolean;
@@ -34,11 +36,12 @@ function DealDrawer({ deal, onClose }: { deal: Deal; onClose: () => void }) {
     } catch (e) { setMsg(String(e)); }
   };
   return (
-    <div className="fixed inset-0 z-30 flex justify-end bg-black/30" onClick={onClose}>
-      <div className="h-full w-full max-w-md overflow-y-auto bg-panel p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-30 flex justify-end bg-nav/30 backdrop-blur-[1px]" onClick={onClose}>
+      <div className="h-full w-full max-w-md overflow-y-auto bg-panel p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between">
           <div>
-            <h2 className="text-lg font-semibold">{deal.brand_name}</h2>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-orange">{LABEL[deal.stage]} · {inr(deal.stage === "partner_confirmed" ? deal.confirmed_value_inr : deal.proposed_value_inr)}</p>
+            <h2 className="mt-1 font-display text-2xl font-semibold tracking-tight">{deal.brand_name}</h2>
             <p className="text-xs text-muted">{deal.opportunity_id} · {deal.industry} · {deal.campaign_name} · owner {deal.owner_name}</p>
           </div>
           <Button variant="ghost" onClick={onClose}>✕</Button>
@@ -139,6 +142,17 @@ export default function Pipeline() {
   if (!s) return <Loading error={error} />;
   const current = sel ? s.pipeline.deals.find((d) => d.opportunity_id === sel.opportunity_id) ?? sel : null;
 
+  const OPEN = ["prospecting", "contacted", "proposal_sent", "negotiating"];
+  const val = (d: Deal) => (d.stage === "partner_confirmed" ? d.confirmed_value_inr : d.proposed_value_inr);
+  const open = deals.filter((d) => OPEN.includes(d.stage));
+  const stalled = open.filter((d) => d.days_in_stage >= 14);
+  const conf = deals.filter((d) => d.stage === "partner_confirmed");
+  const confV = conf.reduce((a, d) => a + d.confirmed_value_inr, 0);
+  const cashV = conf.reduce((a, d) => a + d.cash_received_inr, 0);
+  const flow = [...OPEN, "partner_confirmed"].map((c) => ({ c, n: deals.filter((d) => d.stage === c).length, v: deals.filter((d) => d.stage === c).reduce((a, d) => a + val(d), 0) }));
+  const flowTotal = flow.reduce((a, x) => a + x.v, 0) || 1;
+  const goTo = (c: string) => document.getElementById(`col-${c}`)?.scrollIntoView({ behavior: "smooth", inline: "start", block: "nearest" });
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -151,26 +165,66 @@ export default function Pipeline() {
           </div>
         }
       />
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <Stat label="Open pipeline" value={inr(open.reduce((a, d) => a + d.proposed_value_inr, 0))} sub={`${open.length} open deals, proposed value`} />
+        <Stat label="Weighted pipeline" value={inr(open.reduce((a, d) => a + d.weighted_value_inr, 0))} sub="× stage win probability" tag={<Tag kind="assumption" />} />
+        <Stat label="Stalled 14+ days" value={stalled.length} sub={stalled.length ? `${inr(stalled.reduce((a, d) => a + d.proposed_value_inr, 0))} waiting on a next step` : "Nothing stalled"} tone={stalled.length ? "warn" : "good"} />
+        <Stat label="Confirmed → collected" value={inr(confV)} sub={`${inr(cashV)} logged as received`} tone={cashV < confV ? "warn" : "good"} progress={confV ? (cashV / confV) * 100 : null} />
+      </div>
+
+      <Card title="Where the money sits" subtitle="Value by stage (proposed for open deals, confirmed for won). Click a stage to jump to its column.">
+        <div className="flex h-3 w-full overflow-hidden rounded-full bg-panel-2">
+          {flow.map((x) => x.v > 0 && <div key={x.c} style={{ width: `${(x.v / flowTotal) * 100}%`, background: STAGE_COLOR[x.c] }} title={`${LABEL[x.c]}: ${inr(x.v)}`} />)}
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
+          {flow.map((x) => (
+            <button key={x.c} onClick={() => goTo(x.c)} className="rounded-xl border border-line px-3 py-2 text-left transition hover:border-ink/30 hover:bg-panel-2">
+              <div className="flex items-center gap-1.5 text-xs text-muted"><span className="h-2 w-2 rounded-full" style={{ background: STAGE_COLOR[x.c] }} />{LABEL[x.c]}</div>
+              <div className="num mt-0.5 font-display text-lg font-semibold">{inr(x.v)}</div>
+              <div className="text-[11px] text-muted">{x.n} deal{x.n === 1 ? "" : "s"}</div>
+            </button>
+          ))}
+        </div>
+      </Card>
+
       <div className="flex gap-3 overflow-x-auto pb-2">
         {COLS.map((col) => {
-          const ds = deals.filter((d) => d.stage === col);
+          const ds = deals.filter((d) => d.stage === col).sort((a, b) => b.days_in_stage - a.days_in_stage);
           return (
-            <div key={col} className="w-60 shrink-0 rounded-xl border border-line bg-panel-2 p-2">
-              <div className="mb-2 flex items-center justify-between px-1 text-xs">
-                <span className="font-semibold">{LABEL[col]}</span>
-                <span className="num text-muted">{ds.length} · {inr(ds.reduce((a, d) => a + (col === "partner_confirmed" ? d.confirmed_value_inr : d.proposed_value_inr), 0))}</span>
+            <div key={col} id={`col-${col}`} className="w-64 shrink-0 scroll-ml-2 rounded-2xl bg-panel-2/70 p-2">
+              <div className="mb-2 flex items-center justify-between px-1.5 pt-1 text-xs">
+                <span className="flex items-center gap-1.5 font-semibold"><span className="h-2 w-2 rounded-full" style={{ background: STAGE_COLOR[col] }} />{LABEL[col]}</span>
+                <span className="num rounded-full bg-panel px-2 py-0.5 text-muted">{ds.length} · {inr(ds.reduce((a, d) => a + val(d), 0))}</span>
               </div>
               <div className="space-y-2">
-                {ds.map((d) => (
-                  <button key={d.opportunity_id} onClick={() => setSel(d)} className="block w-full rounded-lg border border-line bg-panel p-2.5 text-left hover:border-accent">
-                    <div className="flex items-start justify-between gap-1">
-                      <span className="text-sm font-medium leading-tight">{d.brand_name}</span>
-                      {d.last_change_source === "app" && <Tag kind="app" />}
-                    </div>
-                    <div className="num mt-1 text-xs text-muted">{inr(col === "partner_confirmed" ? d.confirmed_value_inr : d.proposed_value_inr)} · {d.owner_name.split(" ")[0]}</div>
-                    <div className="mt-0.5 text-[11px] text-muted">{d.campaign_name} · {d.days_in_stage}d in stage</div>
-                  </button>
-                ))}
+                {!ds.length && <div className="rounded-xl border border-dashed border-line px-3 py-4 text-center text-xs text-muted">No deals</div>}
+                {ds.map((d) => {
+                  const isOpen = OPEN.includes(col);
+                  const idle = isOpen && d.days_in_stage >= 14;
+                  return (
+                    <button key={d.opportunity_id} onClick={() => setSel(d)} className="card-shadow block w-full rounded-xl border border-line border-l-[3px] bg-panel p-3 text-left transition hover:-translate-y-px hover:border-ink/20" style={{ borderLeftColor: STAGE_COLOR[col] }}>
+                      <div className="flex items-start justify-between gap-1">
+                        <span className="text-sm font-semibold leading-tight">{d.brand_name}</span>
+                        {d.last_change_source === "app" && <Tag kind="app" />}
+                      </div>
+                      <div className="num mt-1 font-display text-base font-semibold">{inr(val(d))}</div>
+                      <div className="mt-0.5 truncate text-[11px] text-muted">{d.campaign_name}</div>
+                      <div className="mt-2 flex items-center justify-between gap-1">
+                        <span className="flex items-center gap-1.5 text-[11px] text-muted">
+                          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-nav text-[9px] font-bold text-nav-ink">{d.owner_name.split(" ").map((w) => w[0]).join("")}</span>
+                          {d.owner_name.split(" ")[0]}
+                        </span>
+                        {isOpen ? (
+                          <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${!idle ? "bg-panel-2 text-muted" : d.days_in_stage >= 45 ? "bg-bad-soft text-bad" : "bg-orange-soft text-orange"}`}>{idle ? `idle ${d.days_in_stage}d` : `${d.days_in_stage}d in stage`}</span>
+                        ) : col === "partner_confirmed" ? (
+                          <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${d.cash_received_inr >= d.confirmed_value_inr && d.confirmed_value_inr > 0 ? "bg-good-soft text-good" : d.cash_received_inr > 0 ? "bg-accent-soft text-accent" : "bg-orange-soft text-orange"}`}>
+                            {d.cash_received_inr >= d.confirmed_value_inr && d.confirmed_value_inr > 0 ? "paid" : d.cash_received_inr > 0 ? `${inr(d.cash_received_inr)} in` : "no cash logged"}
+                          </span>
+                        ) : null}
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           );

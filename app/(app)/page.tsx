@@ -25,6 +25,45 @@ function attention(s: Snapshot) {
   return out;
 }
 
+/** One plain-language sentence on where we stand, with three meters, before any chart. */
+function StatusBand({ conf, confirmedValue, cash, qualified, asOf, eventPassed, daysToEvent, scaleCount, stopCount }: {
+  conf: Snapshot["targets"]["confirmed_partnerships"]; confirmedValue: number; cash: number; qualified: Snapshot["targets"]["qualified_brands"];
+  asOf: string; eventPassed: boolean; daysToEvent: number; scaleCount: number; stopCount: number;
+}) {
+  const cashPct = confirmedValue ? (cash / confirmedValue) * 100 : 0;
+  const meters = [
+    { label: "Partnerships vs goal", value: `${conf.actual} / ${conf.goal ?? "–"}`, pct: conf.attainment_pct ?? 0 },
+    { label: "Qualified brands vs goal", value: `${qualified.actual} / ${qualified.goal ?? "–"}`, pct: qualified.attainment_pct ?? 0 },
+    { label: "Cash collected vs confirmed", value: `${Math.round(cashPct)}%`, pct: cashPct },
+  ];
+  return (
+    <div className="rise-in relative mb-4 overflow-hidden rounded-2xl bg-nav p-6 text-nav-ink md:p-7">
+      <div className="pointer-events-none absolute -right-16 -top-24 h-64 w-64 rounded-full bg-nav-2" aria-hidden />
+      <div className="pointer-events-none absolute -right-10 -bottom-28 h-44 w-44 rounded-full bg-orange/15" aria-hidden />
+      <div className="relative">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-orange-light">
+          Where we stand · end of {fmtDate(asOf)} · {eventPassed ? "event has started" : `${daysToEvent} days to the fest`}
+        </p>
+        <p className="mt-3 max-w-4xl font-display text-[24px] font-medium leading-snug md:text-[28px]">
+          {conf.gap
+            ? <>We are <span className="text-orange-light">{conf.gap} partnerships short</span> of the goal of {conf.goal}. </>
+            : <>The partnership goal of {conf.goal} is <span className="text-orange-light">met</span>. </>}
+          {inr(confirmedValue)} is confirmed, and <span className="text-orange-light">{inr(cash)}</span> of it is logged as collected.
+          {" "}{scaleCount} channels say <b className="font-semibold">scale</b>, {stopCount} say <b className="font-semibold">stop</b>.
+        </p>
+        <div className="mt-5 grid gap-4 sm:grid-cols-3">
+          {meters.map((m) => (
+            <div key={m.label}>
+              <div className="flex items-baseline justify-between text-xs text-nav-muted"><span>{m.label}</span><span className="num font-semibold text-nav-ink">{m.value}</span></div>
+              <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-nav-2"><div className="h-full rounded-full bg-orange-light" style={{ width: `${Math.max(2, Math.min(100, m.pct))}%` }} /></div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function CommandCenter() {
   const { asOf, isAdmin, user } = useApp();
   const { data: s, error } = useData<Snapshot>((d) => `/api/snapshot?asOf=${d}`);
@@ -44,11 +83,13 @@ export default function CommandCenter() {
         desc={<>{!isAdmin && user && <>Read-only view of the whole team. <Link href="/me" className="text-accent underline">Your own dashboard</Link> has your deals and tasks. </>}Sponsorship funnel, targets and pipeline for the festival, as of the end of {fmtDate(asOf)} (IST). {t.event_passed ? <b>The event ({fmtDate(t.event_date)}) has already started.</b> : <>{t.days_to_event} days to the event ({fmtDate(t.event_date)}).</>}</>}
       />
 
+      <StatusBand conf={conf} confirmedValue={t.confirmed_value_inr} cash={t.cash_collected_inr} qualified={t.qualified_brands} asOf={asOf} eventPassed={t.event_passed} daysToEvent={t.days_to_event} scaleCount={s.campaigns.filter((c) => c.status === "scale").length} stopCount={s.campaigns.filter((c) => c.status === "stop").length} />
+
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6">
-        <Stat label="Confirmed partnerships" value={<>{conf.actual}<span className="text-base text-muted"> / {conf.goal ?? "–"}</span></>} sub={`${pct(conf.attainment_pct)} of goal · gap ${conf.gap ?? "–"}`} tone={conf.gap ? "warn" : "good"} />
+        <Stat label="Confirmed partnerships" value={<>{conf.actual}<span className="text-base text-muted"> / {conf.goal ?? "–"}</span></>} sub={`${pct(conf.attainment_pct)} of goal · gap ${conf.gap ?? "–"}`} tone={conf.gap ? "warn" : "good"} progress={conf.attainment_pct} />
         <Stat label="Confirmed value" value={inr(t.confirmed_value_inr)} sub="Reported deal value, not cash" />
-        <Stat label="Cash collected" value={inr(t.cash_collected_inr)} sub={s.funnel.cash_receipts_logged ? `${s.funnel.cash_receipts_logged} receipts logged` : "No receipts logged yet"} tag={<Tag kind="app" />} tone={t.cash_collected_inr < t.confirmed_value_inr ? "warn" : "good"} />
-        <Stat label="Qualified brands" value={<>{t.qualified_brands.actual}<span className="text-base text-muted"> / {t.qualified_brands.goal ?? "–"}</span></>} sub={`${pct(t.qualified_brands.attainment_pct)} of goal`} tone={t.qualified_brands.gap ? "warn" : "good"} />
+        <Stat label="Cash collected" value={inr(t.cash_collected_inr)} sub={s.funnel.cash_receipts_logged ? `${s.funnel.cash_receipts_logged} receipts logged` : "No receipts logged yet"} tag={<Tag kind="app" />} tone={t.cash_collected_inr < t.confirmed_value_inr ? "warn" : "good"} progress={t.confirmed_value_inr ? (t.cash_collected_inr / t.confirmed_value_inr) * 100 : null} />
+        <Stat label="Qualified brands" value={<>{t.qualified_brands.actual}<span className="text-base text-muted"> / {t.qualified_brands.goal ?? "–"}</span></>} sub={`${pct(t.qualified_brands.attainment_pct)} of goal`} tone={t.qualified_brands.gap ? "warn" : "good"} progress={t.qualified_brands.attainment_pct} />
         <Stat label="Open pipeline" value={inr(s.pipeline.by_stage.filter((x) => ["prospecting", "contacted", "proposal_sent", "negotiating"].includes(x.stage)).reduce((a, x) => a + x.proposed_value_inr, 0))} sub={`${t.projection.open_deals} open deals`} />
         <Stat label="Projected partnerships" value={t.projection.projected_confirmed_partnerships} sub={t.projection.note ?? `Projected value ${inr(t.projection.projected_confirmed_value_inr)}`} tag={<Tag kind="assumption" />} />
       </div>

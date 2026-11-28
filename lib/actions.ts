@@ -6,6 +6,7 @@
 import { z } from "zod";
 import type { Db } from "./db";
 import { ALL_STAGES } from "./metrics";
+import { SCENARIOS, PLAN_KEYS, BETS, BET_STATUSES } from "./plan";
 import { type Me, HttpError, isAdmin, requireAdmin, requireDealAccess, requireTaskAccess, requireTaskOwnerAllowed } from "./auth/users";
 
 const nowIso = () => new Date().toISOString();
@@ -153,8 +154,58 @@ export async function setBudget(db: Db, me: Me, raw: unknown) {
   return b;
 }
 
+// ---------- Growth Plan (admin only) ----------
+export const PlanInputsInput = z.object({
+  scenario: z.enum(SCENARIOS),
+  values: z.record(z.string(), z.number()),
+}).superRefine((p, ctx) => {
+  const keys = Object.keys(p.values);
+  if (!keys.length) ctx.addIssue({ code: "custom", message: "No values to update", path: ["values"] });
+  for (const k of keys) {
+    const m = PLAN_KEYS[k];
+    if (!m) ctx.addIssue({ code: "custom", message: `Unknown plan input "${k}"`, path: ["values", k] });
+    else if (!Number.isFinite(p.values[k]) || p.values[k] < m.min || p.values[k] > m.max) ctx.addIssue({ code: "custom", message: `${k} must be between ${m.min} and ${m.max}`, path: ["values", k] });
+  }
+});
+
+export const BetInput = z.object({
+  bet_id: z.enum(BETS.map((b) => b.bet_id) as [string, ...string[]]),
+  confidence: z.number().min(0).max(1).optional(),
+  team_weeks: z.number().positive().max(52).optional(),
+  status: z.enum(BET_STATUSES).optional(),
+  owner_id: z.string().nullish(),
+  note: z.string().max(1000).nullish(),
+});
+
+export async function updatePlanInputs(db: Db, me: Me, raw: unknown) {
+  requireAdmin(me, "Editing the growth plan");
+  const p = PlanInputsInput.parse(raw);
+  const now = nowIso();
+  await db.batch(Object.entries(p.values).map(([k, v]) => ({
+    text: `INSERT INTO plan_inputs (scenario, key, value, updated_at, updated_by) VALUES ($1,$2,$3,$4,$5)
+           ON CONFLICT (scenario, key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at, updated_by = EXCLUDED.updated_by`,
+    params: [p.scenario, k, v, now, me.username],
+  })));
+  return p;
+}
+
+export async function updateBet(db: Db, me: Me, raw: unknown) {
+  requireAdmin(me, "Editing the growth plan");
+  const b = BetInput.parse(raw);
+  await assertExists(db, "owners", "owner_id", b.owner_id, "owner");
+  const fields = (["confidence", "team_weeks", "status", "owner_id", "note"] as const).filter((k) => b[k] !== undefined);
+  if (!fields.length) throw new Error("Nothing to update");
+  const sets = fields.map((k, i) => `${k} = $${i + 1}`);
+  const [row] = await db.query(
+    `UPDATE plan_bets SET ${sets.join(", ")}, updated_at = $${fields.length + 1}, updated_by = $${fields.length + 2} WHERE bet_id = $${fields.length + 3} RETURNING *`,
+    [...fields.map((k) => b[k] ?? null), nowIso(), me.username, b.bet_id],
+  );
+  if (!row) throw new Error(`Bet ${b.bet_id} not found`);
+  return row;
+}
+
 /** Copilot write proposals -> executed only after the user clicks Confirm in the UI. */
-export const ACTION_KINDS = ["create_task", "update_task", "change_stage", "log_cash", "log_decision"] as const;
+export const ACTION_KINDS = ["create_task", "update_task", "change_stage", "log_cash", "log_decision", "update_plan", "update_bet"] as const;
 export type ActionKind = (typeof ACTION_KINDS)[number];
 
 export async function executeAction(db: Db, me: Me, kind: ActionKind, payload: Record<string, unknown>) {
@@ -167,6 +218,8 @@ export async function executeAction(db: Db, me: Me, kind: ActionKind, payload: R
     case "change_stage": return changeStage(db, me, payload);
     case "log_cash": return logCash(db, me, payload);
     case "log_decision": return logDecision(db, me, payload, "copilot");
+    case "update_plan": return updatePlanInputs(db, me, payload);
+    case "update_bet": return updateBet(db, me, payload);
   }
 }
 
@@ -174,6 +227,7 @@ export async function executeAction(db: Db, me: Me, kind: ActionKind, payload: R
 export async function checkActionAllowed(db: Db, me: Me, kind: ActionKind, payload: Record<string, unknown>): Promise<string | null> {
   try {
     if (kind === "log_decision") requireAdmin(me, "Recording campaign decisions");
+    if (kind === "update_plan" || kind === "update_bet") requireAdmin(me, "Editing the growth plan");
     if (kind === "create_task") requireTaskOwnerAllowed(me, (payload.owner_id as string | null) ?? (isAdmin(me) ? null : me.owner_id));
     if (kind === "update_task") {
       await requireTaskAccess(db, me, Number(payload.task_id));
@@ -188,6 +242,6 @@ export async function checkActionAllowed(db: Db, me: Me, kind: ActionKind, paylo
 
 /** Validates a proposal without writing, so the Copilot can't propose something that would fail. */
 export function validateAction(kind: ActionKind, payload: Record<string, unknown>) {
-  const schema = { create_task: TaskInput, update_task: TaskPatch.extend({ task_id: z.number().int() }), change_stage: StageChangeInput, log_cash: CashInput, log_decision: DecisionInput }[kind];
+  const schema = { create_task: TaskInput, update_task: TaskPatch.extend({ task_id: z.number().int() }), change_stage: StageChangeInput, log_cash: CashInput, log_decision: DecisionInput, update_plan: PlanInputsInput, update_bet: BetInput }[kind];
   return schema.safeParse(payload);
 }

@@ -1,55 +1,38 @@
-# Sponsor Growth Center: how to run this submission
+# Sponsor Growth Center: reviewer guide
 
-Challenge B (sponsorship cash), Mumbai. This zip is the complete working product: the analytics dashboard, the management tool and the AI Copilot, plus its database. Nothing needs to be hosted or signed up for, apart from a Gemini key for the Copilot.
+RISA Labs Growth APM assignment · Challenge B (sponsorship cash) · Mumbai · Sahil Kumar Gupta, 23ME10106, IIT Kharagpur
 
-## Quick start (about 5 minutes, mostly one-time)
+## Open it
 
-Requirements: **Node.js 20 or newer** (`node -v`).
-
-```bash
-npm install
-npm run demo
-```
-
-`npm run demo` builds the app once (1–3 minutes), then serves it. When it prints **Ready**, open **http://localhost:3000** and sign in with one of the accounts below. After that, pages load in under a second. Next time, `npm start` skips the build.
-
-Use `npm run dev` only to edit code. It compiles each page on first visit, which can take a minute or more per page on a slower machine.
-
-**Run only one copy at a time.** The database allows one running app; a second copy shows an "already in use" message. Stop the app with **Ctrl+C**, which closes the database cleanly.
-
-### AI Copilot key
-The Copilot uses Google Gemini. Create a free key at https://aistudio.google.com/apikey and put it in a file named `.env.local` next to `package.json`:
-
-```
-GEMINI_API_KEY=your-key-here
-```
-
-Restart `npm run dev` after adding it. Everything except the Copilot works without a key. The free tier allows about 5 requests a minute, and one answer can use 2–3. If you see "wait a minute", the app has already retried and fallen back to a lighter model.
-
-## Logins
+**Live product:** `[LIVE_URL]`. Nothing to install.
 
 | Username | Password | Role | What they see |
 |---|---|---|---|
-| `admin` | `admin123` | Admin (growth lead) | Team Command Center, Admin console (users, team performance, activity log), every member's dashboard; can change everything |
-| `riya` | `team123` | Team member (Riya Kapoor, T01) | Own "My dashboard"; read-only team overview; can change only their own deals and tasks |
-| `kabir` | `team123` | Team member (Kabir Shah, T02) | Same as above |
-| `meera` | `team123` | Team member (Meera Iyer, T03) | Same as above |
-| `nisha` | `team123` | Team member (Nisha Rao, T05) | Same as above |
+| `admin` | `admin123` | Admin (growth lead) | Command Center, Growth Plan, Admin console, every member's dashboard; can change everything |
+| `meera` | `team123` | Team member (Meera Iyer) | Own "My dashboard"; read-only team views; can change only her own deals and tasks |
+| `riya`, `kabir`, `nisha` | `team123` | Team members | Same as above, for their own deals |
 
-Passwords can be changed on the Account page or reset by the admin in the Admin console.
+## Things to try (about 5 minutes)
 
-## The data
+1. **Command Center:** read the status line at the top, then change **Data as of** to 10 Mar. Every number recalculates, nothing from later dates leaks in, and the rules flag channels mid-campaign.
+2. **Growth Plan:** the strategy slides as live data. Change a win rate and watch the ₹20.6L base target update before you save. Every assumption is flagged against last year's actual rate (only the outbound win rate is "aggressive").
+3. **Copilot**, in this order:
+   - "Are we on track?" → "Which campaigns should we stop?" → "Create tasks for the top 2 actions" → **Confirm**. The tasks appear under Tasks.
+   - "What if our warm win rate is only 50%?" → a what-if on the plan, nothing saved.
+   - "What was the Instagram follower count of our sponsors?" → it says the data can't answer that and offers what it can.
+   - Click any **Ask next** chip under an answer to follow up.
+4. **Pipeline & Cash:** open a confirmed deal and log a cash receipt. "Cash collected" updates on the dashboard, in Campaigns and in the Copilot's answers.
+5. **Sign in as `meera`:** her dashboard shows only her deals. Try changing someone else's deal; it's refused.
 
-- **The database is included** as `data/db-snapshot.tgz`: a snapshot of the app's embedded Postgres (PGlite, which runs inside the app with no server to install). On first start the app restores it into a `.pglite-data/` folder, which then holds the original sponsor dataset, the login accounts and every change made in the app, across restarts.
-- The original dataset is `data/Sponsor Dataset.xlsx`, and the JSON copies used to load it are in `data/seed/`.
-- **Data & Rules → Reset data** (admin) restores the original dataset and keeps the accounts.
-- Deleting the `.pglite-data` folder restores the snapshot again on the next start. If the folder is ever damaged (for example, the process was killed mid-write), the app moves it aside and restores automatically. Stop the server with Ctrl+C so it closes the database cleanly.
+**Data & Rules → Reset data** (admin) restores the original dataset at any time.
 
-## Things to try
+## Run it locally instead (optional)
 
-1. As **admin**, open the Command Center, change the "Data as of" date, and watch every number recalculate with nothing from later dates leaking in.
-2. On **Pipeline & Cash**, move a deal to Confirmed and log a cash receipt. The dashboard, Campaigns and Copilot all update.
-3. Ask the **Copilot**: "Are we on track?", then "Which campaigns should we stop?", then "Create tasks for the top 2 actions". Click **Confirm** and the tasks appear under Tasks. Then ask "How much cash have we collected?" and "Why did we lose deals?", which shows how it handles data limits.
-4. Sign in as **meera**: My dashboard shows only her deals. Try changing someone else's deal; it's refused.
+Requires Node.js 20+.
+```bash
+npm install
+npm run demo        # builds once (1–3 min), then serves http://localhost:3000
+```
+Put `GEMINI_API_KEY=<your key>` in `.env.local` for the Copilot (free key: https://aistudio.google.com/apikey). Without a database URL, the app uses an embedded Postgres built from the dataset on first start, so no database server is needed. Run one copy at a time and stop it with Ctrl+C.
 
-`README.md` has the full write-up: strategy (Part 1), metric definitions, architecture, testing and limitations.
+`README.md` has the full write-up: research, the target model and its calculations, sourced facts vs assumptions, the prioritisation framework, experiment thresholds, architecture, testing, tools used and limitations.

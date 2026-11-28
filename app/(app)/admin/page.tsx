@@ -10,6 +10,8 @@ import type { Snapshot } from "@/lib/metrics";
 interface UserRow { user_id: number; username: string; display_name: string; role: "admin" | "member"; owner_id: string | null; owner_name: string | null; active: boolean; last_login_at: string | null }
 interface Activity { at: string | null; actor: string | null; kind: string; what: string; detail: string | null }
 
+/** Compact control: the shared inputCls is full-width. */
+const ctl = "rounded-md border border-line bg-panel px-2 py-1 text-xs outline-none focus:border-accent disabled:opacity-60";
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "–");
 
 function NewUser({ onDone }: { onDone: () => void }) {
@@ -18,7 +20,7 @@ function NewUser({ onDone }: { onDone: () => void }) {
   const [f, setF] = useState(empty);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   return (
-    <div className="grid gap-2 md:grid-cols-[1fr_1fr_1fr_110px_160px_auto]">
+    <div className="grid gap-2 sm:grid-cols-2 2xl:grid-cols-[1fr_1fr_1fr_110px_160px_auto]">
       <input className={inputCls} placeholder="username" value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} />
       <input className={inputCls} placeholder="Display name" value={f.display_name} onChange={(e) => setF({ ...f, display_name: e.target.value })} />
       <input className={inputCls} type="password" placeholder="Password (8+ chars)" autoComplete="new-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
@@ -33,7 +35,7 @@ function NewUser({ onDone }: { onDone: () => void }) {
           setMsg({ ok: true, text: `Created @${f.username.toLowerCase()}.` }); setF(empty); onDone();
         } catch (e) { setMsg({ ok: false, text: String(e instanceof Error ? e.message : e) }); }
       }}>Add user</Button>
-      {msg && <div className={`text-xs md:col-span-6 ${msg.ok ? "text-good" : "text-bad"}`}>{msg.text}</div>}
+      {msg && <div className={`text-xs sm:col-span-2 2xl:col-span-6 ${msg.ok ? "text-good" : "text-bad"}`}>{msg.text}</div>}
     </div>
   );
 }
@@ -52,12 +54,12 @@ function UserRowView({ u, onDone }: { u: UserRow; onDone: () => void }) {
       <tr className={`border-b border-line ${u.active ? "" : "opacity-50"}`}>
         <td className="py-2 pr-2"><div className="font-medium">{u.display_name}{self && <span className="text-xs text-muted"> (you)</span>}</div><div className="text-xs text-muted">@{u.username}</div></td>
         <td className="pr-2">
-          <select aria-label="Role" className={`${inputCls} w-28 py-0.5 text-xs`} value={u.role} disabled={self} onChange={(e) => patch({ role: e.target.value })}>
+          <select aria-label="Role" className={ctl} value={u.role} disabled={self} onChange={(e) => patch({ role: e.target.value })}>
             <option value="member">member</option><option value="admin">admin</option>
           </select>
         </td>
         <td className="pr-2">
-          <select aria-label="Linked owner" className={`${inputCls} w-36 py-0.5 text-xs`} value={u.owner_id ?? ""} onChange={(e) => patch({ owner_id: e.target.value || null })}>
+          <select aria-label="Linked owner" className={ctl} value={u.owner_id ?? ""} onChange={(e) => patch({ owner_id: e.target.value || null })}>
             <option value="">–</option>
             {meta?.owners.map((o) => <option key={o.owner_id} value={o.owner_id}>{o.owner_name}</option>)}
           </select>
@@ -89,6 +91,7 @@ export default function AdminConsole() {
   const { data: activity } = useData<Activity[]>(() => (user && isAdmin ? "/api/admin/activity" : null));
   if (!users) return <Loading error={error} />;
   const team = s ? [...s.owners].sort((a, b) => b.confirmed - a.confirmed) : [];
+  const maxConf = Math.max(0, ...team.map((o) => o.confirmed_value_inr));
   const accountFor = (ownerId: string) => users.filter((u) => u.owner_id === ownerId && u.role === "member" && u.active).map((u) => `@${u.username}`).join(", ");
 
   return (
@@ -102,13 +105,23 @@ export default function AdminConsole() {
               <thead className="text-left text-xs text-muted"><tr className="border-b border-line">{["Owner", "Login", "Brands", "Deals", "Confirmed", "Confirmed value", "Open deals", "Open pipeline", "Open tasks", "Overdue", ""].map((h) => <th key={h} className="px-2 py-2 font-medium">{h}</th>)}</tr></thead>
               <tbody>{team.map((o) => (
                 <tr key={o.owner_id} className="num border-b border-line last:border-0">
-                  <td className="px-2 py-2 font-sans font-medium">{o.owner_name}</td>
+                  <td className="px-2 py-2.5 font-sans">
+                    <div className="flex items-center gap-2">
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-nav text-[10px] font-bold text-nav-ink">{o.owner_name.split(" ").map((w) => w[0]).join("")}</span>
+                      <span className="whitespace-nowrap font-medium">{o.owner_name}</span>
+                    </div>
+                  </td>
                   <td className="px-2 font-sans text-xs text-muted">{accountFor(o.owner_id) || "no account"}</td>
                   <td className="px-2">{o.brands_owned}</td><td className="px-2">{o.opportunities_owned}</td>
-                  <td className="px-2 font-semibold">{o.confirmed}</td><td className="px-2">{inr(o.confirmed_value_inr)}</td>
-                  <td className="px-2">{o.open_deals}</td><td className="px-2">{inr(o.open_pipeline_inr)}</td>
-                  <td className="px-2">{o.open_tasks}</td><td className={`px-2 ${o.overdue_tasks ? "text-bad" : ""}`}>{o.overdue_tasks}</td>
-                  <td className="px-2 text-right font-sans"><Link className="text-xs text-accent hover:underline" href={`/me?owner=${o.owner_id}`}>Dashboard →</Link></td>
+                  <td className="px-2 font-semibold">{o.confirmed}</td>
+                  <td className="px-2">
+                    <div className="whitespace-nowrap">{inr(o.confirmed_value_inr)}</div>
+                    <div className="mt-1 h-1.5 w-20 overflow-hidden rounded-full bg-panel-2"><div className="h-full rounded-full bg-good" style={{ width: `${maxConf ? (o.confirmed_value_inr / maxConf) * 100 : 0}%` }} /></div>
+                  </td>
+                  <td className="px-2">{o.open_deals}</td><td className="whitespace-nowrap px-2">{inr(o.open_pipeline_inr)}</td>
+                  <td className="px-2">{o.open_tasks}</td>
+                  <td className="px-2">{o.overdue_tasks ? <span className="rounded-full bg-bad-soft px-2 py-0.5 text-xs font-semibold text-bad">{o.overdue_tasks}</span> : <span className="text-muted">0</span>}</td>
+                  <td className="px-2 text-right font-sans"><Link className="whitespace-nowrap text-xs font-medium text-accent hover:underline" href={`/me?owner=${o.owner_id}`}>Dashboard →</Link></td>
                 </tr>
               ))}</tbody>
             </table>

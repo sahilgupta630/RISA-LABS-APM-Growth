@@ -10,6 +10,7 @@ import {
   STAGE_WIN_PROB, TREND_METRICS, ALL_STAGES, istDate,
 } from "../metrics";
 import { RULE_TEXT } from "../rules";
+import { loadPlan, computePlan, runModel, applyOverrides, PLAN_KEYS, SCENARIOS, BETS, BET_STATUSES, type Scenario } from "../plan";
 import { validateAction, type ActionKind, checkActionAllowed } from "../actions";
 import type { Me } from "../auth/users";
 
@@ -149,6 +150,40 @@ export const TOOLS: ToolDef[] = [
     }),
   },
   {
+    name: "get_growth_plan",
+    description:
+      "The team's growth plan for NEXT festival (Part 1 strategy): the cash-collected target model for base and stretch scenarios (per lane: prospects, meeting/proposal/win rates, signed deals; cash share, average cash deal, collection rate, cash collected), " +
+      "a calibration of every assumption against last year's ACTUAL rate from the data (flags: above_actual = aggressive, below_actual = conservative, thin_evidence), and the five ranked bets with live score, status, owner, thresholds (scale/change/stop) and live evidence from their linked campaigns. " +
+      "Use for: targets, stretch vs base, 'is our target realistic', which bet to prioritise, what to drop, how a bet is doing.",
+    parameters: { type: "object", properties: { as_of: asOf } },
+    run: async (a, c) => computePlan(c.ds, d(a, c), await loadPlan(c.db)),
+  },
+  {
+    name: "simulate_plan",
+    description:
+      "What-if on the target model WITHOUT saving: apply changes to one scenario's inputs and return the new signed deals and cash collected, with the delta vs the saved plan. " +
+      `Input keys: ${Object.keys(PLAN_KEYS).join(", ")} (rates are percentages 0-100; avg_cash_deal_inr in rupees). Use for 'what if win rate drops to 50%', 'what do we need to hit ₹30L', sensitivity checks. To find a required value, try a few values.`,
+    parameters: { type: "object", properties: {
+      scenario: { type: "string", enum: [...SCENARIOS] },
+      changes: { type: "array", items: { type: "object", properties: { key: { type: "string", enum: Object.keys(PLAN_KEYS) }, value: { type: "number" } }, required: ["key", "value"] } },
+    }, required: ["scenario", "changes"] },
+    run: async (a, c) => {
+      const sc = (SCENARIOS as readonly string[]).includes(String(a.scenario)) ? (a.scenario as Scenario) : "base";
+      const plan = await loadPlan(c.db);
+      const changes = Array.isArray(a.changes) ? (a.changes as { key: string; value: number }[]) : [];
+      const { next, errors } = applyOverrides(plan.inputs[sc], changes);
+      if (errors.length) return { error: errors.join("; ") };
+      const before = runModel(plan.inputs[sc]).totals, after = runModel(next).totals;
+      return {
+        scenario: sc, saved: false, note: "Simulation only: nothing was saved. Use propose_plan_update to save it (needs confirmation).",
+        changes: changes.map((ch) => ({ key: ch.key, from: plan.inputs[sc][ch.key], to: ch.value })),
+        before: { signed: before.signed, cash_contracted_inr: before.cash_contracted_inr, cash_collected_inr: before.cash_collected_inr },
+        after: { signed: after.signed, cash_contracted_inr: after.cash_contracted_inr, cash_collected_inr: after.cash_collected_inr, proposals: after.proposals, proposals_per_owner_4_owners: after.proposals_per_owner_4_owners },
+        delta_cash_collected_inr: after.cash_collected_inr - before.cash_collected_inr,
+      };
+    },
+  },
+  {
     name: "run_readonly_sql",
     description:
       "Fallback for questions no other tool answers. ONE read-only Postgres SELECT (max 200 rows). Tables: brands, contacts, campaigns, owners, targets, event, opportunities, activations, tasks, cash_receipts, decisions, campaign_budgets; " +
@@ -233,6 +268,41 @@ export const TOOLS: ToolDef[] = [
       return propose(c, "log_decision", { sponsor_campaign_id: id, decision: a.decision, rationale: a.rationale, evidence: s(a.evidence) ?? null, decided_on: c.asOf }, `Record decision: ${String(a.decision).toUpperCase()} ${id ? c.ds.campaigns.find((x) => x.sponsor_campaign_id === id)?.campaign_name : "(no campaign)"}`);
     },
   },
+  {
+    name: "propose_plan_update",
+    description: "Propose SAVING new target-model inputs for the base or stretch scenario (e.g. lower a win rate that is above last year's actual). Admin only. Requires user confirmation. Run simulate_plan first so you can state the impact.",
+    parameters: { type: "object", properties: {
+      scenario: { type: "string", enum: [...SCENARIOS] },
+      changes: { type: "array", items: { type: "object", properties: { key: { type: "string", enum: Object.keys(PLAN_KEYS) }, value: { type: "number" } }, required: ["key", "value"] } },
+      reason: { type: "string" },
+    }, required: ["scenario", "changes"] },
+    run: async (a, c) => {
+      const changes = Array.isArray(a.changes) ? (a.changes as { key: string; value: number }[]) : [];
+      const values = Object.fromEntries(changes.map((ch) => [ch.key, Number(ch.value)]));
+      const plan = await loadPlan(c.db);
+      const sc = String(a.scenario) as Scenario;
+      const from = plan.inputs[sc] ?? {};
+      return propose(c, "update_plan", { scenario: a.scenario, values }, `Update ${a.scenario} plan: ${changes.map((ch) => `${ch.key} ${from[ch.key] ?? "?"} → ${ch.value}`).join(", ")}${s(a.reason) ? ` (${s(a.reason)})` : ""}`);
+    },
+  },
+  {
+    name: "propose_bet_update",
+    description: "Propose changing one of the five bets: status (planned/testing/scaling/paused/stopped), confidence (0-1), team_weeks, owner or note. Use when evidence says a bet should be scaled, paused or stopped. Admin only. Requires user confirmation.",
+    parameters: { type: "object", properties: {
+      bet: { type: "string", description: "Bet id (B1..B5) or name" }, status: { type: "string", enum: [...BET_STATUSES] },
+      confidence: { type: "number" }, team_weeks: { type: "number" }, owner: { type: "string" }, note: { type: "string" },
+    }, required: ["bet"] },
+    run: async (a, c) => {
+      const q = String(a.bet ?? "").toLowerCase();
+      const b = BETS.find((x) => x.bet_id.toLowerCase() === q || x.name.toLowerCase() === q) ?? BETS.find((x) => x.name.toLowerCase().includes(q));
+      if (!b) return { error: `Unknown bet "${a.bet}". Valid: ${BETS.map((x) => `${x.bet_id}=${x.name}`).join(", ")}` };
+      const payload: Args = { bet_id: b.bet_id };
+      for (const k of ["status", "note"]) if (s(a[k])) payload[k] = s(a[k]);
+      for (const k of ["confidence", "team_weeks"]) if (a[k] != null && a[k] !== "") payload[k] = Number(a[k]);
+      if (s(a.owner)) payload.owner_id = resolveOwner(c.ds, a.owner);
+      return propose(c, "update_bet", payload, `Update bet ${b.bet_id} "${b.name}": ${Object.entries(payload).filter(([k]) => k !== "bet_id").map(([k, v]) => `${k} → ${v}`).join(", ")}`);
+    },
+  },
 ];
 
 export async function makeToolCtx(db: Db, me: Me, asOfDate: string): Promise<ToolCtx> {
@@ -241,7 +311,8 @@ export async function makeToolCtx(db: Db, me: Me, asOfDate: string): Promise<Too
 
 /** Tools offered to the model for this user: members don't get the admin-only decision log. */
 export function toolsFor(me: Me) {
-  return me.role === "admin" ? TOOLS : TOOLS.filter((t) => t.name !== "propose_decision");
+  const adminOnly = new Set(["propose_decision", "propose_plan_update", "propose_bet_update"]);
+  return me.role === "admin" ? TOOLS : TOOLS.filter((t) => !adminOnly.has(t.name));
 }
 
 export async function runTool(name: string, args: Args, ctx: ToolCtx) {

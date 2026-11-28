@@ -57,7 +57,7 @@ export default function Campaigns() {
 
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {s.campaigns.map((c) => (
-          <Card key={c.campaign_id} title={<span className="flex items-center gap-2">{c.campaign_name} <Badge value={c.status} /></span>} subtitle={`${c.campaign_id} · ${c.channel} · ${c.owner_name}`}>
+          <Card key={c.campaign_id} className={`border-t-[3px] ${c.status === "scale" ? "border-t-good" : c.status === "stop" ? "border-t-bad" : c.status === "change" ? "border-t-orange" : "border-t-line"}`} title={<span className="flex items-center gap-2">{c.campaign_name} <Badge value={c.status} /></span>} subtitle={`${c.campaign_id} · ${c.channel} · ${c.owner_name}`}>
             <div className="grid grid-cols-3 gap-2 text-center">
               <div><div className="num text-lg font-semibold">{c.confirmed}<span className="text-sm text-muted">/{c.opportunities}</span></div><div className="text-[11px] text-muted">confirmed / opps</div></div>
               <div><div className="num text-lg font-semibold">{inr(c.confirmed_value_inr)}</div><div className="text-[11px] text-muted">confirmed value</div></div>

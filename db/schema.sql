@@ -146,6 +146,28 @@ CREATE TABLE IF NOT EXISTS decisions (
   created_at TEXT NOT NULL
 );
 
+-- Growth Plan (Slides 1-2): target-model assumptions per scenario, and the editable state of the five bets.
+-- These are ASSUMPTIONS, not source data. Defaults come from lib/plan.ts.
+CREATE TABLE IF NOT EXISTS plan_inputs (
+  scenario TEXT NOT NULL,                   -- base | stretch
+  key TEXT NOT NULL,                        -- e.g. warm.win_pct, avg_cash_deal_inr
+  value DOUBLE PRECISION NOT NULL,
+  updated_at TEXT,
+  updated_by TEXT,
+  PRIMARY KEY (scenario, key)
+);
+
+CREATE TABLE IF NOT EXISTS plan_bets (
+  bet_id TEXT PRIMARY KEY,                  -- B1..B5
+  confidence DOUBLE PRECISION NOT NULL,     -- 0..1
+  team_weeks DOUBLE PRECISION NOT NULL,
+  status TEXT NOT NULL DEFAULT 'planned',   -- planned | testing | scaling | paused | stopped
+  owner_id TEXT,
+  note TEXT,
+  updated_at TEXT,
+  updated_by TEXT
+);
+
 -- De-duplicated views for ad-hoc read-only SQL (import retries removed).
 CREATE OR REPLACE VIEW v_interactions AS
   SELECT DISTINCT ON (interaction_id) * FROM interactions ORDER BY interaction_id, row_id;
