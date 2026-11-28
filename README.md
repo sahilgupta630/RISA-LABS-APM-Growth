@@ -213,7 +213,7 @@ The dataset is last year's festival; the slides plan the next one. The app keeps
   - When the data can't answer (loss reasons, bank receipts, causal uplift, social metrics), the Copilot says so, names the data that would be needed, and gives the closest supported answer.
   - Every answer ends with the tools and date it used, and "Data used" shows the raw tool calls.
 - **Follow-ups:** the conversation, including tool calls, is sent with each turn. **Ask next** chips under each answer suggest up to 3 follow-ups: the model writes them from the numbers it just gave, and rules keyed to the tools used fill any gap. Action suggestions (create, save, log…) are styled as one-click dark chips. Admin-only actions are never suggested to members.
-- **Model:** Gemini through Google AI Studio (`@google/genai`). The default is the `gemini-flash-latest` alias (override with `GEMINI_MODEL`); pinned versions such as `gemini-2.5-flash` are retired for new keys, which broke every chat request before this change. Overload errors (503) are retried with backoff. A rate limit, timeout or missing model (429 / 504 / 404) falls back to `gemini-flash-lite-latest`, keeping answers inside the 60 s request budget.
+- **Model:** Gemini through Google AI Studio (`@google/genai`). The default is the auto-updating `gemini-flash-lite-latest` alias, with `gemini-flash-latest` as the fallback (override with `GEMINI_MODEL`). Pinned versions such as `gemini-2.5-flash` are retired for new keys, which broke every chat request before this change. Lite is first because on a free-tier key the full model often has no quota left (429) or stalls for 25–38 s before failing (504), while lite answers in under a second (measured directly against the API). Overload errors (503) are retried with backoff. A model that returns 429, 504 or 404 goes into a 10-minute cooldown and the other model is used, so one bad model can't slow down every question.
 
 **Tested workflows (live Gemini):**
 1. "Are we on track?" → 24 of 28 partnerships (gap of 4), 60 of 55 qualified, ₹22.4L confirmed, ₹0 logged. "Which campaigns should we stop?" → SC01, SC03 and SC06 (11, 12 and 10 opportunities, 0 confirmed), citing the stop rule. "Create tasks for the top 2 actions" → two task proposals, each assigned to that campaign's owner with a due date → **Confirm** → they appear under Tasks with origin "copilot". Each answer took about 3 s.
@@ -292,7 +292,7 @@ With `DATABASE_URL` empty, the app uses an embedded Postgres (PGlite) in `./.pgl
 |---|---|
 | `DATABASE_URL` | Neon connection string for hosted use; leave empty locally for PGlite |
 | `GEMINI_API_KEY` | Google AI Studio key (free tier works) |
-| `GEMINI_MODEL` | Optional model override (default `gemini-flash-latest`) |
+| `GEMINI_MODEL` | Optional model override (default `gemini-flash-lite-latest`, fallback `gemini-flash-latest`) |
 | `AUTH_SECRET` | Signs session cookies; **required when hosted** |
 | `ADMIN_PASSWORD`, `MEMBER_PASSWORD` | Demo-account passwords created on the first run |
 

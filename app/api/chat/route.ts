@@ -31,7 +31,7 @@ export async function POST(req: Request) {
     if (/API key not valid|API_KEY_INVALID|PERMISSION_DENIED/i.test(msg))
       return json({ error: "The Gemini API key was rejected. Check GEMINI_API_KEY." }, 401);
     if (/not found|is not supported/i.test(msg) && /model/i.test(msg))
-      return json({ error: `Gemini model not available: ${process.env.GEMINI_MODEL || "gemini-flash-latest"}. Set GEMINI_MODEL to a model your key can use.` }, 400);
+      return json({ error: `Gemini model not available: ${process.env.GEMINI_MODEL || "gemini-flash-lite-latest"}. Set GEMINI_MODEL to a model your key can use.` }, 400);
     return json({ error: msg }, err.status ?? 500);
   }
 }

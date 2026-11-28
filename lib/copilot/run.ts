@@ -6,11 +6,21 @@ import { istDate } from "../metrics";
 import { RULE_TEXT } from "../rules";
 
 // Auto-updating alias: pinned versions (e.g. gemini-2.5-flash) get retired for new API keys.
-export const DEFAULT_MODEL = "gemini-flash-latest";
+// Lite first: on free-tier keys the full flash model often has little or no quota (429) and can stall for
+// 25 s+ before failing (504), while lite answers in under a second with the same tools and grounding.
+export const DEFAULT_MODEL = "gemini-flash-lite-latest";
 const MAX_STEPS = 10;
 const MAX_HISTORY = 40;
-/** Used when the main model is rate-limited (429, separate free-tier quota) or stays overloaded (503). */
-const FALLBACK_MODEL = "gemini-flash-lite-latest";
+/** The other model, tried when the first is rate-limited, timing out, missing or stays overloaded. */
+const ALT_MODEL = (m: string) => (m === "gemini-flash-latest" ? "gemini-flash-lite-latest" : "gemini-flash-latest");
+
+/**
+ * Per-instance cooldown: a model that hit its quota (429), timed out (504) or doesn't exist (404) is skipped
+ * for 10 minutes, so every following question doesn't wait on it again.
+ */
+const COOLDOWN_MS = 10 * 60_000;
+const cooldown = new Map<string, number>();
+const usable = (m: string) => (cooldown.get(m) ?? 0) <= Date.now();
 
 const errText = (e: unknown) => String((e as Error)?.message ?? e);
 const isRateLimited = (e: unknown) => /"code":\s*429|RESOURCE_EXHAUSTED/i.test(errText(e));
@@ -22,19 +32,27 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 type GenReq = Parameters<GoogleGenAI["models"]["generateContent"]>[0];
 
 /**
- * Overload (503): retry with backoff, then fall back. Rate limit (429): fall back immediately,
- * since waiting out a per-minute quota would exceed the request budget. Returns the model that answered.
+ * Tries the requested model, then the other one, skipping any model in cooldown.
+ * Overload (503): retry with backoff. Rate limit (429), timeout (504) or missing model (404): put that model
+ * in cooldown and move on at once, since waiting would exceed the request budget. Returns the model that answered.
  */
 async function generateWithRetry(ai: GoogleGenAI, req: GenReq) {
-  for (const wait of [0, 1500, 4000]) {
-    if (wait) await sleep(wait);
-    try { return { res: await ai.models.generateContent(req), model: req.model }; }
-    catch (e) {
-      if (req.model === FALLBACK_MODEL || !(isOverloaded(e) || isRateLimited(e) || isModelMissing(e) || isDeadline(e))) throw e;
-      if (isRateLimited(e) || isModelMissing(e) || isDeadline(e)) break;
+  const first = String(req.model);
+  let order = [first, ALT_MODEL(first)].filter(usable);
+  if (!order.length) order = [first]; // both cooling down: still try rather than fail without asking
+  let lastErr: unknown;
+  for (const model of order) {
+    for (const wait of [0, 1500, 4000]) {
+      if (wait) await sleep(wait);
+      try { return { res: await ai.models.generateContent({ ...req, model }), model }; }
+      catch (e) {
+        lastErr = e;
+        if (!(isOverloaded(e) || isRateLimited(e) || isModelMissing(e) || isDeadline(e))) throw e;
+        if (isRateLimited(e) || isModelMissing(e) || isDeadline(e)) { cooldown.set(model, Date.now() + COOLDOWN_MS); break; }
+      }
     }
   }
-  return { res: await ai.models.generateContent({ ...req, model: FALLBACK_MODEL }), model: FALLBACK_MODEL };
+  throw lastErr;
 }
 
 export interface ToolTrace { name: string; args: Record<string, unknown>; ok: boolean; preview: string }
