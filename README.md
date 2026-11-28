@@ -8,7 +8,8 @@ Sahil Kumar Gupta · 23ME10106 · IIT Kharagpur
 | Deliverable | Where |
 |---|---|
 | Strategy slides (cover + 3 content slides) | PDF in the submission; source deck in Claude |
-| Working product | **Live:** `[LIVE_URL]` · log in as `admin` / `admin123` (team member: `meera` / `team123`) |
+| Working product | **Live: https://risa-labs-apm-growth-eight.vercel.app** · log in as `admin` / `admin123` (team member: `meera` / `team123`) |
+| Source code | https://github.com/sahilgupta630/RISA-LABS-APM-Growth |
 | This README | Research, assumptions, calculations, data sources, prioritisation, setup, tools, testing, limitations |
 
 **A 2-minute tour of the product**
@@ -276,7 +277,7 @@ Next.js 15 (App Router, TypeScript, Tailwind 4, Recharts)
 
 ## 9. Setup
 
-**Hosted (the submitted link):** Vercel + Neon Postgres. Set these environment variables: `DATABASE_URL` (Neon), `GEMINI_API_KEY`, `AUTH_SECRET` (16+ random characters), and optionally `ADMIN_PASSWORD` and `MEMBER_PASSWORD`. The first request creates the schema and seeds the original dataset.
+**Hosted (the submitted link, https://risa-labs-apm-growth-eight.vercel.app):** Vercel (Hobby, functions in Singapore `sin1`, set in `vercel.json`) + Neon Postgres (free tier, Singapore), connected through the Vercel Marketplace. Pushes to `main` redeploy automatically. The database was seeded once before the first deploy with `scripts/seed-remote.ts`, so concurrent first requests never race to seed it. Set these environment variables: `DATABASE_URL` (Neon), `GEMINI_API_KEY`, `AUTH_SECRET` (16+ random characters), and optionally `ADMIN_PASSWORD` and `MEMBER_PASSWORD`. The first request creates the schema and seeds the original dataset.
 
 **Local (Node 20+):**
 ```bash

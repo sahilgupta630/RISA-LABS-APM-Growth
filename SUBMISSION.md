@@ -4,7 +4,7 @@ RISA Labs Growth APM assignment · Challenge B (sponsorship cash) · Mumbai · S
 
 ## Open it
 
-**Live product:** `[LIVE_URL]`. Nothing to install.
+**Live product: https://risa-labs-apm-growth-eight.vercel.app**. Nothing to install. (Hosted on Vercel in Singapore with a Neon Postgres database; the first page load after a quiet spell can take a few seconds while the server wakes up.)
 
 | Username | Password | Role | What they see |
 |---|---|---|---|
